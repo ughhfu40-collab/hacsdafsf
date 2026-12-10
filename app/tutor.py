@@ -463,7 +463,7 @@ class Tutor:
         parsed = remove_leaks(remove_foreign(parsed), row) if (parsed := parse_answer(raw)) else None
         # Новая тема (нет похожих примеров) — здесь модель ошибается чаще всего: генерируем ещё
         # варианты и берём самый согласованный. Для знакомых тем жадного ответа достаточно.
-        n_samples = int(os.getenv("NEW_TOPIC_SAMPLES", "1"))
+        n_samples = int(os.getenv("NEW_TOPIC_SAMPLES", "3"))
         if not fewshot and n_samples > 1 and isinstance(self.backend, LlamaCppBackend) and not _broken(parsed):
             cands = [parsed]
             for i in range(n_samples - 1):

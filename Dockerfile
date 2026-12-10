@@ -20,7 +20,7 @@ ENV TUTOR_BACKEND=llamacpp \
     MODEL_PATH=/srv/tutor/models/model.gguf \
     LLAMA_URL=http://127.0.0.1:8081 \
     LLAMA_THREADS=4 \
-    FEWSHOT_K=1 \
+    FEWSHOT_K=1 NEW_TOPIC_SAMPLES=3 \
     FEWSHOT_MIN_SIM=0.72 \
     PROMPT_STYLE=compact \
     RETRIES=1 \

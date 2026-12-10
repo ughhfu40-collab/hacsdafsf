@@ -6,3 +6,15 @@ models/*
 !models/.gitkeep
 *.gguf
 *.safetensors
+# веса и окружения (модель — в релизе, не в git)
+.venv-soup/
+merged*/
+output*/
+trl-out/
+.soup-crashes/
+# генерируемые данные (scripts/prepare_data.py)
+data/sft_*.jsonl
+data/pool_train.csv
+data/val.csv
+# логи обучения
+train-*.log

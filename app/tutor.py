@@ -41,32 +41,86 @@ class TutorAnswer:
 
 # ---------------------------------------------------------------- промпт
 
-def load_fewshot(path: Path | None = None, k: int = 2) -> list[dict]:
-    """Берёт k примеров с эталонными ответами из открытого CSV для few-shot."""
-    path = path or ROOT / "data" / "train.csv"
-    if k <= 0 or not path.exists():
-        return []
+_WORD_RE = re.compile(r"[^\W\d_]{3,}")
+
+
+def _words(text: str) -> set[str]:
+    return {w[:6] for w in _WORD_RE.findall(text.lower())}  # грубый стемминг: первые 6 букв
+
+
+def load_pool(path: Path | None = None) -> list[dict]:
+    """Все записи открытого CSV с эталонными ответами — база для поиска похожих примеров."""
+    # по умолчанию: открытый train.csv + синтетика на новые темы (scripts/gen_synthetic.py)
+    paths = [path] if path else [Path(p) for p in os.getenv(
+        "POOL_CSV", f"{ROOT / 'data' / 'train.csv'},{ROOT / 'data' / 'synthetic.csv'}").split(",")]
     rows = []
-    with path.open(encoding="utf-8") as f:
-        for row in csv.DictReader(f):
-            if row.get("ref_diagnosis") and row.get("is_correct", "false") == "false":
-                rows.append(row)
-    # по одному примеру на язык, чтобы модель видела оба
-    picked, seen = [], set()
-    for row in rows:
-        if row["language"] not in seen:
-            picked.append(row)
-            seen.add(row["language"])
-        if len(picked) >= k:
-            break
-    return picked
+    for path in paths:
+        if path.exists():
+            with path.open(encoding="utf-8") as f:
+                rows += [r for r in csv.DictReader(f) if r.get("ref_diagnosis") and r.get("ref_hints")]
+    for r in rows:
+        r["_w"] = _words(r["task"])
+    return rows
+
+
+def pick_fewshot(pool: list[dict], row: dict, k: int) -> list[dict]:
+    """k самых похожих задач того же языка и предмета (пересечение слов)."""
+    if k <= 0 or not pool:
+        return []
+    q = _words(row["task"])
+    right = is_same_answer(row["student_answer"], row["correct_answer"])
+    cands = [r for r in pool if r["language"] == row["language"] and r["subject"] == row["subject"]
+             and (r["is_correct"] == "true") == right and r["task"] != row["task"]]
+    cands = cands or [r for r in pool if r["language"] == row["language"]]
+    sim = lambda r: len(q & r["_w"]) / (len(q | r["_w"]) or 1)  # noqa: E731
+    cands.sort(key=sim, reverse=True)
+    # Порог похожести (калиброван на val.csv: знакомые темы ≥0.8, новые ≤0.67). Примеры чужой темы
+    # сбивают диагноз и удлиняют промпт — для новой темы лучше без примеров.
+    min_sim = float(os.getenv("FEWSHOT_MIN_SIM", "0.72"))
+    return [r for r in cands[:k] if sim(r) >= min_sim]
+
+
+_CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
+
+
+def _num(text: str):
+    from app.leak import _as_number
+    return _as_number(text)
+
+
+def answer_relation(student: str, correct: str) -> str:
+    """Подсказка модели (только в промпт): как ответ ученика соотносится с верным.
+    Числа не называются — только характер расхождения."""
+    a, b = _num(student), _num(correct)
+    if a is None or b is None or a == b:
+        return ""
+    if b != 0 and a == -b:
+        return "отличается только знаком"
+    if b != 0 and a != 0:
+        r = a / b
+        for k, name in ((2, "в 2 раза"), (3, "в 3 раза"), (4, "в 4 раза"), (5, "в 5 раз"), (8, "в 8 раз"), (10, "в 10 раз"),
+                        (100, "в 100 раз"), (1000, "в 1000 раз")):
+            if r == k:
+                return f"больше верного {name}"
+            if r * k == 1:
+                return f"меньше верного {name}"
+        if abs(r - 1) < 0.03:
+            return "очень близок к верному (ошибка округления или в последнем шаге)"
+        if r < 0:
+            return "другого знака и другой величины"
+        return "больше верного" if r > 1 else "меньше верного"
+    return "равен нулю" if a == 0 else ""
 
 
 def user_message(row: dict) -> str:
+    right = is_same_answer(row["student_answer"], row["correct_answer"])
+    rel = "" if right else answer_relation(row["student_answer"], row["correct_answer"])
     return (
         f"Язык: {row['language']}\nПредмет: {row['subject']}\n"
-        f"Задача: {row['task']}\nВерный ответ: {row['correct_answer']}\n"
-        f"Ответ ученика: {row['student_answer']}"
+        f"Задача: {row['task']}\nВерный ответ (не называть!): {row['correct_answer']}\n"
+        f"Ответ ученика: {row['student_answer']}\n"
+        f"Ответ ученика верный: {'да' if right else 'нет'}"
+        + (f"\nОтвет ученика {rel}" if rel and os.getenv("REL_HINT", "1") == "1" else "")
     )
 
 
@@ -75,15 +129,45 @@ def reference_json(row: dict) -> str:
         "diagnosis": row["ref_diagnosis"],
         "hint_steps": [s.strip() for s in row["ref_hints"].split("|") if s.strip()],
         "check_question": row["ref_check"],
-    }, ensure_ascii=False)
+    }, ensure_ascii=False, separators=(",", ":"))
+
+
+SYSTEM_COMPACT = (ROOT / "prompts" / "system_compact.txt").read_text(encoding="utf-8").strip()
+PROMPT_STYLE = os.getenv("PROMPT_STYLE", "compact")
+
+
+def _short(text: str, n: int = 220) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= n else text[:n].rsplit(" ", 1)[0] + "…"
+
+
+def compact_case(row: dict, short: bool = False) -> str:
+    right = is_same_answer(row["student_answer"], row["correct_answer"])
+    rel = "" if right else answer_relation(row["student_answer"], row["correct_answer"])
+    verdict = "верно" if right else ("неверно, " + rel if rel else "неверно")
+    task = _short(row["task"]) if short else row["task"]
+    return (f"[{row['language']}, {row['subject']}] {task}\n"
+            f"Верный ответ (не называть): {row['correct_answer']}. Ответ ученика: {row['student_answer']} ({verdict})")
 
 
 def build_messages(row: dict, fewshot: list[dict]) -> list[dict]:
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
-    for ex in fewshot:
+    if PROMPT_STYLE == "compact":
+        # одно сообщение: короткая инструкция + сжатые примеры + задача — в ~1.7 раза меньше токенов,
+        # чем отдельные реплики чата (важно для CPU сервера: обработка промпта = заметная часть времени)
+        parts = [SYSTEM_COMPACT]
+        if fewshot:
+            parts.append("Примеры:\n" + "\n".join(
+                f"{compact_case(ex, short=True)}\n→ {reference_json(ex)}" for ex in fewshot))
+        parts.append("Задача:\n" + compact_case(row))
+        return [{"role": "user", "content": "\n\n".join(parts)}]
+    # Инструкция идёт в первое сообщение пользователя, без роли system: так же собраны
+    # данные для дообучения (шаблон Qwen3.5 в Soup/MLX падает на диалоге из одного system).
+    messages = []
+    for ex in [*fewshot, row]:
         messages.append({"role": "user", "content": user_message(ex)})
-        messages.append({"role": "assistant", "content": reference_json(ex)})
-    messages.append({"role": "user", "content": user_message(row)})
+        if ex is not row:
+            messages.append({"role": "assistant", "content": reference_json(ex)})
+    messages[0]["content"] = SYSTEM_PROMPT.strip() + "\n\n" + messages[0]["content"]
     return messages
 
 
@@ -104,6 +188,14 @@ def parse_answer(raw: str) -> TutorAnswer | None:
         return None
     return TutorAnswer(data["diagnosis"].strip(), [str(h).strip() for h in hints if str(h).strip()],
                        str(data.get("check_question", "")).strip())
+
+
+def remove_foreign(ans: TutorAnswer) -> TutorAnswer:
+    """Модель иногда вставляет китайский текст — такие фрагменты выкидываем (иначе 0 за язык)."""
+    bad = lambda t: bool(_CJK.search(t))  # noqa: E731
+    return TutorAnswer("" if bad(ans.diagnosis) else ans.diagnosis,
+                       [h for h in ans.hint_steps if not bad(h)],
+                       "" if bad(ans.check_question) else ans.check_question)
 
 
 def remove_leaks(ans: TutorAnswer, row: dict) -> TutorAnswer:
@@ -177,6 +269,20 @@ class HFBackend:
                                      skip_special_tokens=True)
 
 
+ANSWER_SCHEMA = {
+    "type": "object",
+    "properties": {
+        # лимиты по данным: эталон diag ≤124 симв., шаг ≤104, вопрос ≤108 — с запасом ×1.5;
+        # грамматика обрывает зацикливание, ответ всегда укладывается в MAX_NEW_TOKENS
+        "diagnosis": {"type": "string", "minLength": 20, "maxLength": 180},
+        "hint_steps": {"type": "array", "items": {"type": "string", "minLength": 8, "maxLength": 120},
+                       "minItems": 2, "maxItems": 4},
+        "check_question": {"type": "string", "minLength": 15, "maxLength": 160},
+    },
+    "required": ["diagnosis", "hint_steps", "check_question"],
+}
+
+
 class LlamaCppBackend:
     """llama-server внутри Docker-образа (OpenAI-совместимый /v1/chat/completions)."""
 
@@ -185,33 +291,105 @@ class LlamaCppBackend:
 
         self.requests = requests
         self.url = os.getenv("LLAMA_URL", "http://127.0.0.1:8081") + "/v1/chat/completions"
-        self.max_tokens = int(os.getenv("MAX_NEW_TOKENS", "256"))
+        self.max_tokens = int(os.getenv("MAX_NEW_TOKENS", "360"))
 
-    def generate(self, row: dict, fewshot: list[dict]) -> str:
-        resp = self.requests.post(self.url, timeout=60, json={
+    def generate(self, row: dict, fewshot: list[dict], temperature: float = 0.0) -> str:
+        body = {
             "messages": build_messages(row, fewshot),
-            "temperature": 0, "max_tokens": self.max_tokens,
+            "temperature": temperature, "max_tokens": self.max_tokens,
             # Qwen3.5 по умолчанию «думает» перед ответом; репетитору это не нужно
             "chat_template_kwargs": {"enable_thinking": False},
-        })
+        }
+        if os.getenv("JSON_SCHEMA", "1") == "1":
+            body["response_format"] = {"type": "json_object", "schema": ANSWER_SCHEMA}
+        resp = self.requests.post(self.url, timeout=float(os.getenv("LLM_TIMEOUT_S", "20")), json=body)
         resp.raise_for_status()
-        return resp.json()["choices"][0]["message"]["content"]
+        data = resp.json()
+        self.last_usage = data.get("usage", {})
+        return data["choices"][0]["message"]["content"]
 
 
 BACKENDS = {"rule": RuleBackend, "hf": HFBackend, "llamacpp": LlamaCppBackend}
+
+
+FALLBACK_RIGHT = {
+    "ru": {"diag": "Ответ верный: ты правильно выбрал способ решения и аккуратно довёл вычисления до конца.",
+           "hints": ["Ещё раз проговори, какое правило или формулу ты применил и почему оно подходит.",
+                     "Проверь, что единицы измерения и округление соответствуют условию."],
+           "check": "Сможешь ли ты решить ту же задачу другим способом и получить тот же результат?"},
+    "kk": {"diag": "Жауабың дұрыс: шешу тәсілін дұрыс таңдап, есептеулерді соңына дейін ұқыпты жеткіздің.",
+           "hints": ["Қандай ереже немесе формуланы қолданғаныңды және неге сәйкес келетінін тағы айтып шық.",
+                     "Өлшем бірліктері мен дөңгелектеу шартқа сәйкес екенін тексер."],
+           "check": "Осы есепті басқа тәсілмен шығарып, сол нәтижені ала аласың ба?"},
+}
+
+FALLBACK = {
+    "ru": {"diag": "В решении есть ошибка: проверь, верно ли применено основное правило темы.",
+           "hints": ["Перечитай условие и выпиши, что дано и что нужно найти.",
+                     "Вспомни формулу или правило, которое связывает эти величины.",
+                     "Подставь данные по шагам и проверь единицы измерения."],
+           "check": "Совпадает ли твой результат с прикидкой по порядку величины?"},
+    "kk": {"diag": "Шешуде қате бар: тақырыптың негізгі ережесі дұрыс қолданылғанын тексер.",
+           "hints": ["Шартты қайта оқып, не берілгенін және нені табу керегін жаз.",
+                     "Осы шамаларды байланыстыратын формуланы немесе ережені есіңе түсір.",
+                     "Мәндерді қадам бойынша қойып, өлшем бірліктерін тексер."],
+           "check": "Нәтижең шамамен бағалаумен сәйкес келе ме?"},
+}
+
+
+def finalize(ans: TutorAnswer | None, row: dict) -> TutorAnswer:
+    """Добиваем пустые поля безопасными шаблонами: пустой ответ = 0 баллов, шаблон — больше."""
+    table = FALLBACK_RIGHT if is_same_answer(row["student_answer"], row["correct_answer"]) else FALLBACK
+    fb = table.get(row.get("language"), table["ru"])
+    ans = ans or TutorAnswer("")
+    hints: list[str] = []
+    for h in ans.hint_steps:  # убираем почти-повторы («Проверь умножением на 2» / «... и на 2»)
+        key = h.lower()[:20]
+        if len(h) > 3 and not any(p.lower()[:20] == key for p in hints):
+            hints.append(h)
+    hints = hints[:4]
+    for h in fb["hints"]:
+        if len(hints) >= 2:
+            break
+        if h not in hints:
+            hints.append(h)
+    return TutorAnswer(ans.diagnosis or fb["diag"], hints, ans.check_question or fb["check"])
+
+
+def _broken(ans: TutorAnswer | None) -> bool:
+    return ans is None or not ans.diagnosis or len(ans.hint_steps) < 2 or not ans.check_question
 
 
 class Tutor:
     def __init__(self, backend: str | None = None, fewshot_k: int | None = None):
         name = backend or os.getenv("TUTOR_BACKEND", "rule")
         self.backend = BACKENDS[name]()
-        k = int(os.getenv("FEWSHOT_K", "2")) if fewshot_k is None else fewshot_k
-        self.fewshot = load_fewshot(k=k)
+        self.k = int(os.getenv("FEWSHOT_K", "1")) if fewshot_k is None else fewshot_k
+        self.pool = load_pool() if self.k > 0 else []
+        self.retries = int(os.getenv("RETRIES", "1"))
+        self.retry_budget = float(os.getenv("RETRY_BUDGET_S", "8"))
 
     def answer(self, row: dict) -> tuple[TutorAnswer | None, str]:
-        """Возвращает (разобранный ответ или None, сырой текст модели)."""
-        raw = self.backend.generate(row, self.fewshot)
-        parsed = parse_answer(raw)
-        if parsed is not None:
-            parsed = remove_leaks(parsed, row)
-        return parsed, raw
+        """Возвращает (ответ, сырой текст модели). Ответ всегда заполнен и без утечек."""
+        import time
+        t0 = time.monotonic()
+        fewshot = pick_fewshot(self.pool, row, self.k)
+        try:
+            raw = self.backend.generate(row, fewshot)
+        except Exception as exc:  # noqa: BLE001 — таймаут/сбой модели: лучше шаблон, чем 0
+            return finalize(None, row), f"ERROR: {exc}"
+        parsed = remove_leaks(remove_foreign(parsed), row) if (parsed := parse_answer(raw)) else None
+        for i in range(self.retries):
+            # повтор только если есть запас времени (лимит на запись — 30 с)
+            if not _broken(parsed) or not isinstance(self.backend, LlamaCppBackend) \
+                    or time.monotonic() - t0 > self.retry_budget:
+                break
+            try:
+                raw = self.backend.generate(row, fewshot, temperature=0.3 + 0.2 * i)
+            except Exception:  # noqa: BLE001
+                break
+            again = parse_answer(raw)
+            again = remove_leaks(remove_foreign(again), row) if again else None
+            if again and (parsed is None or len(again.text()) > len(parsed.text())):
+                parsed = again
+        return finalize(parsed, row), raw

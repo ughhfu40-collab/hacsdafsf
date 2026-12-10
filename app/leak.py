@@ -66,6 +66,14 @@ def leaks_answer(output_text: str, correct_answer: str, task: str = "") -> bool:
                     and abs(value - correct_num) / abs(correct_num) < Fraction(1, 200):
                 return True
         return False
+    # интервал / пара чисел: «(−4; 28)» — утечка, если все концы, которых нет в условии, названы
+    ends = _numbers_in(correct_answer)
+    if len(ends) >= 2:
+        task_nums = set(_numbers_in(task))
+        need = [e for e in ends if e not in task_nums]
+        out_nums = set(_numbers_in(output_text))
+        if need and all(e in out_nums for e in need):
+            return True
     ans = normalize(correct_answer)
     if len(ans) < 2:
         return False

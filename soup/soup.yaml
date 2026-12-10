@@ -1,0 +1,19 @@
+# Дообучение Qwen3.5-0.8B через Soup CLI (https://trysoup.dev) на Kaggle GPU T4.
+# Данные: python scripts/prepare_data.py -> data/sft_train.jsonl (формат messages)
+base: Qwen/Qwen3.5-0.8B
+task: sft
+data:
+  train: ./data/sft_train_fs.jsonl
+  format: chatml
+  max_length: 2048
+  val_split: 0.05
+  train_on_responses_only: false  # шаблон Qwen3.5 не prefix-stable — учим на всей последовательности
+training:
+  epochs: 1
+  seed: 42
+  lr: 0.0002
+  batch_size: auto
+  lora:
+    r: 16
+    alpha: 32
+output: ./output

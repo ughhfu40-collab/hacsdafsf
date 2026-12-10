@@ -1,0 +1,23 @@
+# Тот же эксперимент локально на Mac (Apple Silicon, 16 ГБ) — для быстрых итераций.
+base: Qwen/Qwen3.5-0.8B
+task: sft
+backend: mlx
+data:
+  train: ./data/sft_train.jsonl
+  format: chatml
+  max_length: 768
+  val_split: 0.05
+  train_on_responses_only: false  # шаблон Qwen3.5 не prefix-stable — учим на всей последовательности
+training:
+  epochs: 2
+  seed: 42
+  lr: 0.0002
+  batch_size: 1
+  gradient_accumulation_steps: 4
+  gradient_checkpointing: true
+  logging_steps: 10
+  quantization: none
+  lora:
+    r: 16
+    alpha: 32
+output: ./output-mlx

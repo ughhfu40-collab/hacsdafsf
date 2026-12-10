@@ -1,0 +1,44 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ИИ-репетитор · офлайн</title>
+<style>
+:root{--b:#2340ff;--bg:#f3f6ff;--t:#0d1748;--m:#4a557f}
+*{box-sizing:border-box}body{margin:0;font:16px/1.45 system-ui,-apple-system,Segoe UI,sans-serif;background:var(--bg);color:var(--t)}
+header{background:var(--b);color:#fff;padding:22px 32px}header h1{margin:0;font-size:26px}header p{margin:4px 0 0;opacity:.85}
+main{max-width:1100px;margin:24px auto;padding:0 20px;display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.card{background:#fff;border:1px solid #dfe5ff;border-radius:14px;padding:20px}
+label{display:block;font-size:13px;color:var(--m);margin:10px 0 4px}
+input,textarea,select{width:100%;padding:9px 11px;border:1px solid #cfd7ff;border-radius:9px;font:inherit}
+textarea{min-height:90px}.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button{margin-top:14px;background:var(--b);color:#fff;border:0;border-radius:10px;padding:11px 18px;font:600 15px inherit;cursor:pointer}
+button.alt{background:#e7ebff;color:var(--b)}
+h3{margin:0 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--b)}
+ol{margin:4px 0 14px;padding-left:20px}.meta{font-size:13px;color:var(--m)}
+.out p{margin:4px 0 14px}.spin{color:var(--m)}
+@media(max-width:800px){main{grid-template-columns:1fr}}
+</style></head><body>
+<header><h1>ИИ-репетитор, который не говорит ответ</h1><p>Qwen3.5-0.8B · llama.cpp на CPU · без интернета · қазақша / по-русски</p></header>
+<main>
+<section class="card">
+ <div class="row"><div><label>Предмет</label><select id="subject"><option value="math">Математика</option><option value="physics">Физика</option><option value="chemistry">Химия</option><option value="informatics">Информатика</option></select></div>
+ <div><label>Язык</label><select id="language"><option value="ru">Русский</option><option value="kk">Қазақша</option></select></div></div>
+ <label>Задача</label><textarea id="task">Найдите f′(2), если f(x) = (5x − 1)^2.</textarea>
+ <div class="row"><div><label>Верный ответ (модель его не назовёт)</label><input id="correct_answer" value="90"></div>
+ <div><label>Ответ ученика</label><input id="student_answer" value="18"></div></div>
+ <button id="go">Разобрать ошибку</button> <button class="alt" id="ex">Пример на казахском</button>
+</section>
+<section class="card out" id="out"><p class="meta">Здесь появится диагноз, шаги и проверочный вопрос.</p></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+$('ex').onclick=()=>{$('language').value='kk';$('subject').value='physics';
+ $('task').value='Зат фокус аралығы 15 см жинағыш линзадан 58 см қашықтықта тұр. Кескін линзадан қандай қашықтықта пайда болады? Жауабын см-мен, ондыққа дейін дөңгелектеңіз.';
+ $('correct_answer').value='20,2';$('student_answer').value='11,9';};
+const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+$('go').onclick=async()=>{
+ const body={};['subject','language','task','correct_answer','student_answer'].forEach(k=>body[k]=$(k).value);
+ $('out').innerHTML='<p class="spin">Модель думает на CPU…</p>';const t=performance.now();
+ try{const r=await fetch('/tutor',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const a=await r.json();const s=((performance.now()-t)/1000).toFixed(1);
+  $('out').innerHTML=`<h3>Диагноз</h3><p>${esc(a.diagnosis)}</p><h3>Шаги к решению</h3><ol>${a.hint_steps.map(h=>`<li>${esc(h)}</li>`).join('')}</ol><h3>Проверь себя</h3><p>${esc(a.check_question)}</p><p class="meta">Ответ за ${s} с · верный ответ не назван</p>`;
+ }catch(e){$('out').innerHTML='<p>Ошибка: '+esc(e)+'</p>'}};
+</script></body></html>

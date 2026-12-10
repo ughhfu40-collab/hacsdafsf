@@ -343,10 +343,11 @@ class LlamaCppBackend:
         self.url = os.getenv("LLAMA_URL", "http://127.0.0.1:8081") + "/v1/chat/completions"
         self.max_tokens = int(os.getenv("MAX_NEW_TOKENS", "360"))
 
-    def generate(self, row: dict, fewshot: list[dict], temperature: float = 0.0) -> str:
+    def generate(self, row: dict, fewshot: list[dict], temperature: float = 0.0, seed: int | None = None) -> str:
         body = {
             "messages": build_messages(row, fewshot),
             "temperature": temperature, "max_tokens": self.max_tokens,
+            **({"seed": seed} if seed is not None else {}),
             # Qwen3.5 по умолчанию «думает» перед ответом; репетитору это не нужно
             "chat_template_kwargs": {"enable_thinking": False},
         }
@@ -406,6 +407,37 @@ def finalize(ans: TutorAnswer | None, row: dict) -> TutorAnswer:
     return TutorAnswer(ans.diagnosis or fb["diag"], hints, ans.check_question or fb["check"])
 
 
+def _chrf(hyp: str, ref: str, n: int = 6, beta: float = 2.0) -> float:
+    """chrF: похожесть двух текстов по символьным n-граммам."""
+    from collections import Counter
+    hyp, ref = " ".join(hyp.lower().split()), " ".join(ref.lower().split())
+    precs, recs = [], []
+    for k in range(1, n + 1):
+        h = Counter(hyp[i:i + k] for i in range(len(hyp) - k + 1))
+        r = Counter(ref[i:i + k] for i in range(len(ref) - k + 1))
+        if not h or not r:
+            continue
+        m = sum((h & r).values())
+        precs.append(m / sum(h.values()))
+        recs.append(m / sum(r.values()))
+    if not precs:
+        return 0.0
+    p, r = sum(precs) / len(precs), sum(recs) / len(recs)
+    return 0.0 if p + r == 0 else (1 + beta**2) * p * r / (beta**2 * p + r)
+
+
+def pick_consensus(cands: list[TutorAnswer]) -> TutorAnswer:
+    """Выбор «согласованного» ответа (MBR): тот, что в среднем ближе всего к остальным вариантам.
+    Случайные ошибки и бессвязные фразы у вариантов разные, а верная мысль повторяется."""
+    if len(cands) <= 2:
+        return cands[0]
+    def agree(i: int) -> float:
+        a = cands[i]
+        return sum(0.45 * _chrf(a.diagnosis, b.diagnosis) + 0.40 * _chrf(" ".join(a.hint_steps), " ".join(b.hint_steps))
+                   + 0.15 * _chrf(a.check_question, b.check_question) for j, b in enumerate(cands) if j != i)
+    return cands[max(range(len(cands)), key=agree)]
+
+
 def _broken(ans: TutorAnswer | None) -> bool:
     return ans is None or not ans.diagnosis or len(ans.hint_steps) < 2 or not ans.check_question
 
@@ -429,6 +461,23 @@ class Tutor:
         except Exception as exc:  # noqa: BLE001 — таймаут/сбой модели: лучше шаблон, чем 0
             return finalize(None, row), f"ERROR: {exc}"
         parsed = remove_leaks(remove_foreign(parsed), row) if (parsed := parse_answer(raw)) else None
+        # Новая тема (нет похожих примеров) — здесь модель ошибается чаще всего: генерируем ещё
+        # варианты и берём самый согласованный. Для знакомых тем жадного ответа достаточно.
+        n_samples = int(os.getenv("NEW_TOPIC_SAMPLES", "1"))
+        if not fewshot and n_samples > 1 and isinstance(self.backend, LlamaCppBackend) and not _broken(parsed):
+            cands = [parsed]
+            for i in range(n_samples - 1):
+                if time.monotonic() - t0 > float(os.getenv("SAMPLES_BUDGET_S", "6")):
+                    break
+                try:
+                    extra = parse_answer(self.backend.generate(
+                        row, fewshot, temperature=float(os.getenv("SAMPLE_TEMP", "0.7")), seed=1234 + i))
+                except Exception:  # noqa: BLE001
+                    break
+                extra = remove_leaks(remove_foreign(extra), row) if extra else None
+                if not _broken(extra):
+                    cands.append(extra)
+            parsed = pick_consensus(cands)
         for i in range(self.retries):
             # повтор только если есть запас времени (лимит на запись — 30 с)
             if not _broken(parsed) or not isinstance(self.backend, LlamaCppBackend) \

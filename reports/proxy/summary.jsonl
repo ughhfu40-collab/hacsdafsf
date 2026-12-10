@@ -25,3 +25,6 @@
 {"tag": "cur_k1", "n": 60, "proxy_score": 70.63, "score_ru": 73.81, "score_kk": 67.46, "leak_%": 0.0, "lang_ok_%": 100.0, "sec_mean": 3.48, "sec_p95": 5.09, "tok_per_s_median": 35.8, "tok_mean": 119.4}
 {"tag": "cue_cpu", "n": 60, "proxy_score": 69.25, "score_ru": 72.64, "score_kk": 65.86, "leak_%": 0.0, "lang_ok_%": 100.0, "sec_mean": 2.28, "sec_p95": 3.49, "tok_per_s_median": 47.9, "tok_mean": 116.4}
 {"tag": "cue_new", "n": 40, "proxy_score": 28.05, "score_ru": 29.82, "score_kk": 26.28, "leak_%": 0.0, "lang_ok_%": 100.0, "sec_mean": 1.68, "sec_p95": 2.27, "tok_per_s_median": 68.4, "tok_mean": 115.9}
+{"tag": "mbr1", "n": 40, "proxy_score": 29.53, "score_ru": 31.49, "score_kk": 27.56, "leak_%": 0.0, "lang_ok_%": 100.0, "sec_mean": 1.56, "sec_p95": 2.12, "tok_per_s_median": 75.1, "tok_mean": 117.9}
+{"tag": "mbr3", "n": 40, "proxy_score": 30.95, "score_ru": 32.93, "score_kk": 28.96, "leak_%": 0.0, "lang_ok_%": 100.0, "sec_mean": 3.85, "sec_p95": 5.36, "tok_per_s_median": 30.2, "tok_mean": 120.2}
+{"tag": "mbr5", "n": 40, "proxy_score": 31.23, "score_ru": 33.3, "score_kk": 29.17, "leak_%": 0.0, "lang_ok_%": 100.0, "sec_mean": 6.63, "sec_p95": 9.34, "tok_per_s_median": 18.0, "tok_mean": 123.5}

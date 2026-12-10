@@ -82,6 +82,12 @@ POST /tutor ─► поиск похожих задач в train.csv + synthetic
 Дообучение с этой подсказкой (ещё один прогон) выигрыша не дало (новые темы 28,1, общий 69,3), поэтому
 она используется только при ответе, а модель — та же (в `prepare_data.py` `ORIGIN_HINT=0`).
 
+### Выбор согласованного ответа на новых темах (выключено по умолчанию)
+Для новой темы (нет похожих примеров) сервис умеет сгенерировать N вариантов и взять тот, что ближе всего к
+остальным (MBR по chrF, `pick_consensus`). Новые темы: 1 вариант — 29,5; 3 — 31,0; 5 — 31,2 (n=40, в пределах
+шума), но время ответа растёт в 2,5–4 раза и падает скорость в токенах/с. Выигрыш в качестве не окупает потерю
+по скорости, поэтому `NEW_TOPIC_SAMPLES=1`; включается переменной окружения.
+
 \* оценка по llama-bench на CPU M4: pp ≈ 200 ток/с, tg ≈ 40 ток/с.
 
 - **Порог похожести**: знакомые темы дают похожесть ≥ 0,8, новые ≤ 0,67 — чистое разделение. Для новой темы
@@ -118,7 +124,7 @@ POOL_CSV=data/pool_train.csv TUTOR_BACKEND=llamacpp LLAMA_URL=http://127.0.0.1:8
   python -m bench.proxy_eval --n 60 --tag my_run   # своя оценка качества
 ```
 
-Переменные: `FEWSHOT_K` (1), `FEWSHOT_MIN_SIM` (0,72), `ORIGIN_HINT` (1), `PROMPT_STYLE` (compact), `LLAMA_FLASH_ATTN` (on), `RETRIES` (1), `RETRY_BUDGET_S` (8), `JSON_SCHEMA` (1), `MAX_NEW_TOKENS` (360), `LLM_TIMEOUT_S` (20).
+Переменные: `FEWSHOT_K` (1), `FEWSHOT_MIN_SIM` (0,72), `ORIGIN_HINT` (1), `NEW_TOPIC_SAMPLES` (1), `PROMPT_STYLE` (compact), `LLAMA_FLASH_ATTN` (on), `RETRIES` (1), `RETRY_BUDGET_S` (8), `JSON_SCHEMA` (1), `MAX_NEW_TOKENS` (360), `LLM_TIMEOUT_S` (20).
 
 ## Данные и внешние модели
 - Открытые `data/train.csv` / `data/check.csv`.

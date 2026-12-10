@@ -18,3 +18,10 @@
 {"tag": "syn-Q6_K_cpu", "n": 60, "proxy_score": 71.33, "score_ru": 74.98, "score_kk": 67.69, "leak_%": 0.0, "lang_ok_%": 100.0, "sec_mean": 3.56, "sec_p95": 5.33, "tok_per_s_median": 31.9, "tok_mean": 123.8}
 {"tag": "syn-Q5_K_M_cpu", "n": 60, "proxy_score": 71.49, "score_ru": 74.65, "score_kk": 68.33, "leak_%": 0.0, "lang_ok_%": 100.0, "sec_mean": 3.6, "sec_p95": 5.34, "tok_per_s_median": 32.3, "tok_mean": 127.2}
 {"tag": "syn-Q4_K_M_cpu", "n": 60, "proxy_score": 70.51, "score_ru": 73.19, "score_kk": 67.82, "leak_%": 0.0, "lang_ok_%": 100.0, "sec_mean": 3.03, "sec_p95": 4.64, "tok_per_s_median": 37.2, "tok_mean": 118.2}
+{"tag": "new_nocue", "n": 40, "proxy_score": 27.44, "score_ru": 30.33, "score_kk": 24.55, "leak_%": 0.0, "lang_ok_%": 100.0, "sec_mean": 1.51, "sec_p95": 2.13, "tok_per_s_median": 75.9, "tok_mean": 115.6}
+{"tag": "new_cue", "n": 40, "proxy_score": 27.44, "score_ru": 30.33, "score_kk": 24.55, "leak_%": 0.0, "lang_ok_%": 100.0, "sec_mean": 1.45, "sec_p95": 1.99, "tok_per_s_median": 73.6, "tok_mean": 115.6}
+{"tag": "new_cue", "n": 40, "proxy_score": 29.53, "score_ru": 31.49, "score_kk": 27.56, "leak_%": 0.0, "lang_ok_%": 100.0, "sec_mean": 1.6, "sec_p95": 2.18, "tok_per_s_median": 73.1, "tok_mean": 117.9}
+{"tag": "cur_k2", "n": 60, "proxy_score": 70.83, "score_ru": 74.01, "score_kk": 67.66, "leak_%": 0.0, "lang_ok_%": 100.0, "sec_mean": 3.68, "sec_p95": 5.7, "tok_per_s_median": 31.4, "tok_mean": 119}
+{"tag": "cur_k1", "n": 60, "proxy_score": 70.63, "score_ru": 73.81, "score_kk": 67.46, "leak_%": 0.0, "lang_ok_%": 100.0, "sec_mean": 3.48, "sec_p95": 5.09, "tok_per_s_median": 35.8, "tok_mean": 119.4}
+{"tag": "cue_cpu", "n": 60, "proxy_score": 69.25, "score_ru": 72.64, "score_kk": 65.86, "leak_%": 0.0, "lang_ok_%": 100.0, "sec_mean": 2.28, "sec_p95": 3.49, "tok_per_s_median": 47.9, "tok_mean": 116.4}
+{"tag": "cue_new", "n": 40, "proxy_score": 28.05, "score_ru": 29.82, "score_kk": 26.28, "leak_%": 0.0, "lang_ok_%": 100.0, "sec_mean": 1.68, "sec_p95": 2.27, "tok_per_s_median": 68.4, "tok_mean": 115.9}

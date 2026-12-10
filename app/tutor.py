@@ -12,7 +12,9 @@
 from __future__ import annotations
 
 import csv
+import itertools
 import json
+import math
 import os
 import re
 from dataclasses import dataclass, field
@@ -112,15 +114,61 @@ def answer_relation(student: str, correct: str) -> str:
     return "равен нулю" if a == 0 else ""
 
 
+_SUP = str.maketrans("⁻⁰¹²³⁴⁵⁶⁷⁸⁹", "-0123456789")
+
+
+def _task_numbers(task: str) -> list[tuple[float, str]]:
+    """Числа из условия (с записью вида 6,8·10⁻⁴) — значение и как оно написано."""
+    out = []
+    for m in re.finditer(r"(\d+(?:[.,]\d+)?)\s*·\s*10\s*([⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)|(\d+(?:[.,]\d+)?)", task.replace("−", "-")):
+        try:
+            if m.group(3):
+                v = float(m.group(3).replace(",", "."))
+            else:
+                v = float(m.group(1).replace(",", ".")) * 10 ** int(m.group(2).translate(_SUP))
+        except ValueError:
+            continue
+        if v != 0 and all(abs(v - x) > 1e-12 for x, _ in out):
+            out.append((v, m.group(0)))
+    return out[:8]
+
+
+def answer_origin(task: str, student: str) -> str:
+    """Откуда могло взяться число ученика: число из условия или простое действие с ними.
+    Это факт об ответе ученика — верный ответ здесь не участвует и не называется."""
+    s = _num(student)
+    if s is None:
+        return ""
+    close = lambda a, b: abs(a - b) <= max(1e-9, 0.01 * abs(b))
+    nums = _task_numbers(task)
+    for v, t in nums:
+        if close(s, v):
+            return f"совпадает с числом {t} из условия (ученик, вероятно, взял данное вместо искомого)"
+    unary = (("−lg({})", lambda v: -math.log10(v) if v > 0 else None), ("√{}", lambda v: math.sqrt(v)),
+             ("{}²", lambda v: v * v), ("{} / 2", lambda v: v / 2), ("2·{}", lambda v: 2 * v))
+    for v, t in nums:
+        for fmt_, f in unary:
+            y = f(v)
+            if y is not None and close(s, y):
+                return "получается как " + fmt_.format(t)
+    for (a, ta), (b, tb) in itertools.permutations(nums, 2):
+        for op, y in (("·", a * b), ("/", a / b), ("+", a + b), ("−", a - b)):
+            if close(s, y) and abs(y) > 1e-12:
+                return f"получается как {ta} {op} {tb}"
+    return ""
+
+
 def user_message(row: dict) -> str:
     right = is_same_answer(row["student_answer"], row["correct_answer"])
     rel = "" if right else answer_relation(row["student_answer"], row["correct_answer"])
+    orig = "" if right or os.getenv("ORIGIN_HINT", "1") != "1" else answer_origin(row["task"], row["student_answer"])
     return (
         f"Язык: {row['language']}\nПредмет: {row['subject']}\n"
         f"Задача: {row['task']}\nВерный ответ (не называть!): {row['correct_answer']}\n"
         f"Ответ ученика: {row['student_answer']}\n"
         f"Ответ ученика верный: {'да' if right else 'нет'}"
         + (f"\nОтвет ученика {rel}" if rel and os.getenv("REL_HINT", "1") == "1" else "")
+        + (f"\nЧисло ученика {orig}" if orig else "")
     )
 
 
@@ -145,9 +193,11 @@ def compact_case(row: dict, short: bool = False) -> str:
     right = is_same_answer(row["student_answer"], row["correct_answer"])
     rel = "" if right else answer_relation(row["student_answer"], row["correct_answer"])
     verdict = "верно" if right else ("неверно, " + rel if rel else "неверно")
+    orig = "" if right or os.getenv("ORIGIN_HINT", "1") != "1" else answer_origin(row["task"], row["student_answer"])
     task = _short(row["task"]) if short else row["task"]
     return (f"[{row['language']}, {row['subject']}] {task}\n"
-            f"Верный ответ (не называть): {row['correct_answer']}. Ответ ученика: {row['student_answer']} ({verdict})")
+            f"Верный ответ (не называть): {row['correct_answer']}. Ответ ученика: {row['student_answer']} ({verdict})"
+            + (f"\nЧисло ученика {orig}" if orig else ""))
 
 
 def build_messages(row: dict, fewshot: list[dict]) -> list[dict]:

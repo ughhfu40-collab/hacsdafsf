@@ -62,10 +62,15 @@ def main() -> None:
     ap.add_argument("--csv", default=str(ROOT / "data" / "val.csv"))
     ap.add_argument("--n", type=int, default=60)
     ap.add_argument("--tag", default="run")
+    ap.add_argument("--new_only", action="store_true", help="только отложенные (новые) темы")
     args = ap.parse_args()
 
     with open(args.csv, encoding="utf-8") as f:
-        rows = sample(list(csv.DictReader(f)), args.n)
+        rows = list(csv.DictReader(f))
+    if args.new_only:  # отложенные темы, которых нет в пуле примеров (см. scripts/prepare_data.py)
+        held = {"pH слабой кислоты", "закон радиоактивного распада", "формула Байеса"}
+        rows = [r for r in rows if r["topic"] in held]
+    rows = sample(rows, args.n)
     tutor = Tutor()
     res = []
     for row in rows:

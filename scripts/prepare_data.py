@@ -13,6 +13,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+# подсказка «откуда число ученика» — только при ответе: дообучение на ней не дало выигрыша (см. SOLUTION.md)
+import os  # noqa: E402
+os.environ.setdefault("ORIGIN_HINT", "0")
 
 from app.leak import is_same_answer, leaks_answer  # noqa: E402
 from app.tutor import build_messages, reference_json  # noqa: E402

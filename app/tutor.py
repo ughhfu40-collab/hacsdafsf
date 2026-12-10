@@ -54,7 +54,7 @@ def load_pool(path: Path | None = None) -> list[dict]:
     """Все записи открытого CSV с эталонными ответами — база для поиска похожих примеров."""
     # по умолчанию: открытый train.csv + синтетика на новые темы (scripts/gen_synthetic.py)
     paths = [path] if path else [Path(p) for p in os.getenv(
-        "POOL_CSV", f"{ROOT / 'data' / 'train.csv'},{ROOT / 'data' / 'synthetic.csv'}").split(",")]
+        "POOL_CSV", f"{ROOT / 'data' / 'train.csv'},{ROOT / 'data' / 'synthetic.csv'},{ROOT / 'data' / 'reference.csv'}").split(",")]
     rows = []
     for path in paths:
         if path.exists():
